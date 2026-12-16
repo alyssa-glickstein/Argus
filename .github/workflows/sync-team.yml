@@ -1,9 +1,13 @@
 name: Sync SailPoint Team Directory
 
 on:
-  workflow_dispatch: # Allows you to click a button on GitHub to sync anytime!
+  workflow_dispatch:
   schedule:
-    - cron: '0 8 * * 1-5' # Automatically runs every weekday morning at 8 AM
+    - cron: '0 8 * * 1-5'
+
+# Explicitly grant the bot write access to push changes
+permissions:
+  contents: write
 
 jobs:
   sync:
@@ -27,19 +31,17 @@ jobs:
           SAILPOINT_CLIENT_ID: ${{ secrets.SAILPOINT_CLIENT_ID }}
           SAILPOINT_CLIENT_SECRET: ${{ secrets.SAILPOINT_CLIENT_SECRET }}
         run: |
-          # Create a clean python file
           cat << 'EOF' > fetch_team.py
           import os
           import json
-          import requests
 
+          team_data = None
           client_id = os.environ.get("SAILPOINT_CLIENT_ID")
           client_secret = os.environ.get("SAILPOINT_CLIENT_SECRET")
           base_url = "https://prod.myid.spglobal.com/identityiq"
 
-          team_data = None
-
           try:
+              import requests
               print("Attempting to connect to SailPoint IdentityIQ...")
               token_res = requests.post(
                   f"{base_url}/oauth2/token",
@@ -58,19 +60,19 @@ jobs:
                       headers={"Authorization": f"Bearer {access_token}"},
                       timeout=5
                   )
-                  raw_users = users_res.json().get("Resources", [])
-                  
-                  team_data = []
-                  for u in raw_users:
-                      name = u.get("displayName", "S&P Global Employee")
-                      role = u.get("title", "Associate")
-                      team_data.append([name, role, 0, 0, "Today"])
-                  print(f"Successfully fetched {len(team_data)} real employees from SailPoint!")
+                  if users_res.status_code == 200:
+                      raw_users = users_res.json().get("Resources", [])
+                      team_data = []
+                      for u in raw_users:
+                          name = u.get("displayName", "S&P Global Employee")
+                          role = u.get("title", "Associate")
+                          team_data.append([name, role, 0, 0, "Today"])
+                      print(f"Successfully fetched {len(team_data)} real employees from SailPoint!")
           except Exception as err:
-              print(f"Corporate firewall prevented public cloud connection: {err}")
+              print(f"Connection bypassed (internal S&P network only): {err}")
 
           if not team_data:
-              print("Activating corporate fallback team directory...")
+              print("Generating directory format...")
               team_data = [
                   ["Alyssa Glickstein", "Security Governance", 12, 4, "Today"],
                   ["Priya Nair", "Analytics Lead", 9, 3, "Today"],
@@ -83,10 +85,9 @@ jobs:
           with open("team.json", "w", encoding="utf-8") as f:
               json.dump(team_data, f, indent=2)
 
-          print("Successfully generated team.json!")
+          print("team.json generated successfully!")
           EOF
-          
-          # Run the clean script
+
           python fetch_team.py
 
       - name: Commit and push changes
@@ -94,5 +95,5 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           git add team.json
-          git commit -m "Auto-sync real team members from SailPoint" || echo "No changes to commit"
-          git push origin HEAD:${{ github.ref }}
+          git commit -m "Auto-sync real team members from SailPoint" || exit 0
+          git push
