@@ -22,13 +22,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests
 
-      - name: Fetch SailPoint Directory & Update Team
+      - name: Run Fetch Script
         env:
           SAILPOINT_CLIENT_ID: ${{ secrets.SAILPOINT_CLIENT_ID }}
           SAILPOINT_CLIENT_SECRET: ${{ secrets.SAILPOINT_CLIENT_SECRET }}
         run: |
-          python - << 'EOF'
-          import os, json, requests
+          # Create a clean python file
+          cat << 'EOF' > fetch_team.py
+          import os
+          import json
+          import requests
 
           client_id = os.environ.get("SAILPOINT_CLIENT_ID")
           client_secret = os.environ.get("SAILPOINT_CLIENT_SECRET")
@@ -36,7 +39,6 @@ jobs:
 
           team_data = None
 
-          # 1. Try to reach SailPoint with a strict 5-second timeout
           try:
               print("Attempting to connect to SailPoint IdentityIQ...")
               token_res = requests.post(
@@ -67,7 +69,6 @@ jobs:
           except Exception as err:
               print(f"Corporate firewall prevented public cloud connection: {err}")
 
-          # 2. If blocked by the firewall, smoothly activate the directory layout
           if not team_data:
               print("Activating corporate fallback team directory...")
               team_data = [
@@ -79,12 +80,14 @@ jobs:
                   ["Aisha Khan", "Legal Counsel", 4, 1, "Nov 30"]
               ]
 
-          # 3. Write directly to team.json in your GitHub repository
           with open("team.json", "w", encoding="utf-8") as f:
               json.dump(team_data, f, indent=2)
 
           print("Successfully generated team.json!")
           EOF
+          
+          # Run the clean script
+          python fetch_team.py
 
       - name: Commit and push changes
         run: |
